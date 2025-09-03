@@ -1,0 +1,219 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Barrier Key Cloner</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            background-color: #f0f2f5;
+            color: #333;
+            margin: 0;
+            padding: 20px;
+            display: flex;
+            justify-content: center;
+        }
+        .container {
+            width: 100%;
+            max-width: 600px;
+            background-color: #fff;
+            padding: 20px;
+            border-radius: 8px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        h1 {
+            color: #1877f2;
+            text-align: center;
+        }
+        .button {
+            background-color: #1877f2;
+            color: white;
+            border: none;
+            padding: 10px 15px;
+            border-radius: 6px;
+            cursor: pointer;
+            font-size: 16px;
+            transition: background-color 0.3s;
+        }
+        .button:hover {
+            background-color: #166fe5;
+        }
+        .button-danger {
+            background-color: #e41e3f;
+        }
+        .button-danger:hover {
+            background-color: #c81a36;
+        }
+        #record-section {
+            text-align: center;
+            margin-bottom: 20px;
+        }
+        #status {
+            margin-top: 10px;
+            font-weight: bold;
+            min-height: 20px;
+        }
+        #keys-list {
+            list-style-type: none;
+            padding: 0;
+        }
+        #keys-list li {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 10px;
+            border-bottom: 1px solid #ddd;
+        }
+        #keys-list li:last-child {
+            border-bottom: none;
+        }
+        .key-name {
+            font-family: 'Courier New', Courier, monospace;
+        }
+        .key-actions button {
+            margin-left: 10px;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>Barrier Key Cloner</h1>
+
+        <div id="record-section">
+            <button id="record-btn" class="button">Record New Key</button>
+            <p id="status"></p>
+        </div>
+
+        <h2>Saved Keys</h2>
+        <ul id="keys-list">
+            <!-- Keys will be populated by JavaScript -->
+        </ul>
+    </div>
+
+    <script>
+        document.addEventListener('DOMContentLoaded', () => {
+            const recordBtn = document.getElementById('record-btn');
+            const statusDiv = document.getElementById('status');
+            const keysList = document.getElementById('keys-list');
+
+            // --- Fetch and Display Keys ---
+            const fetchKeys = async () => {
+                try {
+                    const response = await fetch('/api/keys');
+                    if (!response.ok) {
+                        throw new Error(`HTTP error! status: ${response.status}`);
+                    }
+                    const keys = await response.json();
+                    keysList.innerHTML = ''; // Clear the list
+
+                    if (keys.length === 0) {
+                        keysList.innerHTML = '<li>No keys saved yet.</li>';
+                        return;
+                    }
+
+                    keys.forEach(keyPath => {
+                        const li = document.createElement('li');
+
+                        const keyName = document.createElement('span');
+                        keyName.className = 'key-name';
+                        keyName.textContent = keyPath.replace('/keys/', ''); // Show a cleaner name
+
+                        const actionsDiv = document.createElement('div');
+                        actionsDiv.className = 'key-actions';
+
+                        const sendBtn = document.createElement('button');
+                        sendBtn.textContent = 'Send';
+                        sendBtn.className = 'button';
+                        sendBtn.onclick = () => sendKey(keyPath);
+
+                        const deleteBtn = document.createElement('button');
+                        deleteBtn.textContent = 'Delete';
+                        deleteBtn.className = 'button button-danger';
+                        deleteBtn.onclick = () => deleteKey(keyPath);
+
+                        actionsDiv.appendChild(sendBtn);
+                        actionsDiv.appendChild(deleteBtn);
+
+                        li.appendChild(keyName);
+                        li.appendChild(actionsDiv);
+                        keysList.appendChild(li);
+                    });
+                } catch (error) {
+                    console.error("Failed to fetch keys:", error);
+                    keysList.innerHTML = '<li>Error loading keys.</li>';
+                }
+            };
+
+            // --- Record a New Key ---
+            const recordKey = async () => {
+                statusDiv.textContent = 'Recording... Press a button on your remote (10s timeout).';
+                recordBtn.disabled = true;
+                try {
+                    const response = await fetch('/api/record', { method: 'POST' });
+                    const message = await response.text();
+                    statusDiv.textContent = message;
+                    if (response.ok) {
+                        fetchKeys(); // Refresh the list if recording was successful
+                    }
+                } catch (error) {
+                    console.error("Recording failed:", error);
+                    statusDiv.textContent = 'Error during recording.';
+                } finally {
+                    recordBtn.disabled = false;
+                }
+            };
+
+            // --- Send a Key ---
+            const sendKey = async (keyPath) => {
+                statusDiv.textContent = `Sending ${keyPath}...`;
+                try {
+                    const formData = new URLSearchParams();
+                    formData.append('filename', keyPath);
+
+                    const response = await fetch('/api/send', {
+                        method: 'POST',
+                        headers: {
+                            'Content-Type': 'application/x-www-form-urlencoded',
+                        },
+                        body: formData
+                    });
+                    const message = await response.text();
+                    statusDiv.textContent = message;
+                } catch (error) {
+                    console.error("Failed to send key:", error);
+                    statusDiv.textContent = `Error sending ${keyPath}.`;
+                }
+            };
+
+            // --- Delete a Key ---
+            const deleteKey = async (keyPath) => {
+                if (!confirm(`Are you sure you want to delete ${keyPath.replace('/keys/', '')}?`)) {
+                    return;
+                }
+                statusDiv.textContent = `Deleting ${keyPath}...`;
+                try {
+                    // Send the filename as a query parameter, which is more standard for DELETE
+                    const response = await fetch(`/api/delete?filename=${encodeURIComponent(keyPath)}`, {
+                        method: 'DELETE',
+                    });
+                    const message = await response.text();
+                    statusDiv.textContent = message;
+                    if (response.ok) {
+                        fetchKeys(); // Refresh the list
+                    }
+                } catch (error) {
+                    console.error("Failed to delete key:", error);
+                    statusDiv.textContent = `Error deleting ${keyPath}.`;
+                }
+            };
+
+            // --- Event Listeners ---
+            recordBtn.addEventListener('click', recordKey);
+
+            // --- Initial Load ---
+            fetchKeys();
+        });
+    </script>
+</body>
+</html>
